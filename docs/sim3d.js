@@ -282,6 +282,9 @@ window.initF1World3D = function initF1World3D(opts) {
   let focusDrvOverride = null;
   let carMeshes = {};
   let curvePts = [];
+  let curveSides = [];
+  let curveCurvatures = [];
+  let racingLineOffsets = [];
   let crowdData = null;
   let buildToken = 0;
   const trackHighlightMode = opts.mode || "default";
@@ -355,7 +358,10 @@ window.initF1World3D = function initF1World3D(opts) {
         }
       });
 
-      root.add(clone);
+      const chassisPivot = new THREE.Group();
+      chassisPivot.add(clone);
+      root.add(chassisPivot);
+      root.userData.chassisPivot = chassisPivot;
       if (glbWheels.length) root.userData.glbWheels = glbWheels;
       if (glbDrs) {
         root.userData.glbDrs = glbDrs;
@@ -697,6 +703,47 @@ window.initF1World3D = function initF1World3D(opts) {
     lapDuration = refPts[refPts.length - 1].t || 85;
     curvePts = normalizeTrackPoints(refPts);
 
+    // Compute track normals, signed curvature, and realistic Out-In-Out F1 racing line offsets
+    const cn = curvePts.length;
+    const upVec = new THREE.Vector3(0, 1, 0);
+    curveSides = new Array(cn);
+    curveCurvatures = new Array(cn).fill(0);
+    for (let i = 0; i < cn; i++) {
+      const pPrev = curvePts[(i - 1 + cn) % cn];
+      const pCurr = curvePts[i];
+      const pNext = curvePts[(i + 1) % cn];
+      const d1 = new THREE.Vector3().subVectors(pCurr, pPrev).normalize();
+      const d2 = new THREE.Vector3().subVectors(pNext, pCurr).normalize();
+      const s = new THREE.Vector3().crossVectors(d2, upVec).normalize();
+      curveSides[i] = s;
+      curveCurvatures[i] = new THREE.Vector3().subVectors(d2, d1).dot(s);
+    }
+    const rawLat = new Array(cn).fill(0);
+    for (let i = 0; i < cn; i++) {
+      let entryT = 0, exitT = 0;
+      const win = Math.max(4, Math.floor(cn * 0.035));
+      for (let k = 2; k <= win; k++) {
+        entryT += curveCurvatures[(i + k) % cn];
+        exitT += curveCurvatures[(i - k + cn) % cn];
+      }
+      entryT /= (win - 1);
+      exitT /= (win - 1);
+      const apexT = curveCurvatures[i];
+      // Clip inside apex (+curv direction), swing wide to outside kerb on entry & exit
+      rawLat[i] = Math.max(-2.35, Math.min(2.35, apexT * 36 - entryT * 18 - exitT * 16));
+    }
+    for (let pass = 0; pass < 5; pass++) {
+      const nxt = [...rawLat];
+      const hw = Math.max(2, Math.floor(cn * 0.012));
+      for (let i = 0; i < cn; i++) {
+        let sum = 0;
+        for (let k = -hw; k <= hw; k++) sum += rawLat[(i + k + cn) % cn];
+        nxt[i] = sum / (hw * 2 + 1);
+      }
+      for (let i = 0; i < cn; i++) rawLat[i] = nxt[i];
+    }
+    racingLineOffsets = rawLat.map((v) => Math.max(-2.35, Math.min(2.35, v)));
+
     const ribbonPos = [];
     const ribbonColors = [];
     const apronPos = [];
@@ -862,7 +909,7 @@ window.initF1World3D = function initF1World3D(opts) {
     });
   }
 
-  function sampleCarState(drv, prog) {
+  function sampleCarState(drv, prog, extraLat = 0) {
     const arr = (trackData[currentRace] || {})[drv];
     if (!arr || !arr.length || !curvePts.length) return null;
     const progNorm = ((prog % 1) + 1) % 1;
@@ -878,10 +925,26 @@ window.initF1World3D = function initF1World3D(opts) {
     const c0 = Math.floor(cIdxF);
     const c1 = (c0 + 1) % cn;
     const cFrac = cIdxF - c0;
+
     const pos = new THREE.Vector3().lerpVectors(curvePts[c0], curvePts[c1], cFrac);
-    const look = curvePts[(c0 + 2) % cn];
+    const lat0 = (racingLineOffsets[c0] || 0) + extraLat;
+    const lat1 = (racingLineOffsets[c1] || 0) + extraLat;
+    const lat = Math.max(-2.55, Math.min(2.55, lat0 + (lat1 - lat0) * cFrac));
+    if (curveSides[c0] && curveSides[c1]) {
+      const side = new THREE.Vector3().lerpVectors(curveSides[c0], curveSides[c1], cFrac).normalize();
+      pos.addScaledVector(side, lat);
+    }
+
+    const cAhead = (c0 + 3) % cn;
+    const look = curvePts[cAhead].clone();
+    if (curveSides[cAhead]) {
+      const latAhead = Math.max(-2.55, Math.min(2.55, (racingLineOffsets[cAhead] || 0) + extraLat));
+      look.addScaledVector(curveSides[cAhead], latAhead);
+    }
+
     return {
       pos, look,
+      curv: curveCurvatures[c0] || 0,
       spd: Math.round(p0.spd + (p1.spd - p0.spd) * frac),
       rpm: Math.round(p0.rpm + (p1.rpm - p0.rpm) * frac),
       gear: p0.gear,
@@ -929,9 +992,14 @@ window.initF1World3D = function initF1World3D(opts) {
     let focusState = null;
     const mapPositions = [];
 
+    const raceSec = now * 0.001;
     activeDrivers.forEach((drv, idx) => {
-      const stagger = idx === 0 ? 0 : -idx * 0.012;
-      const st = sampleCarState(drv, simProgress + stagger);
+      // Dynamic slipstream battle spacing & overtaking lane weave rather than frozen rails
+      const battleGap = idx === 0 ? 0 : (-idx * 0.011 + Math.sin(raceSec * 0.35 + idx * 1.8) * 0.0045);
+      const battleLat = idx === 0
+        ? Math.sin(raceSec * 0.45) * 0.35
+        : (Math.sin(raceSec * 0.65 + idx * 2.1) * 1.35 + (idx % 2 === 0 ? 0.55 : -0.55));
+      const st = sampleCarState(drv, simProgress + battleGap, battleLat);
       const mesh = carMeshes[drv];
       if (!st || !mesh) return;
       if (drv === focusDrv) focusState = st;
@@ -940,6 +1008,18 @@ window.initF1World3D = function initF1World3D(opts) {
       mesh.position.copy(st.pos);
       mesh.position.y += 0.1;
       mesh.lookAt(st.look.x, st.pos.y + 0.1, st.look.z);
+
+      // Authentic corner roll, brake nose-dive pitch & apex slip yaw
+      if (mesh.userData.chassisPivot) {
+        const pv = mesh.userData.chassisPivot;
+        const targetPitch = st.brk > 0 ? 0.028 : ((st.ax || 0) > 0.35 ? -0.014 : 0);
+        const targetRoll = Math.max(-0.055, Math.min(0.055, -(st.ay || st.curv * 18) * 0.016));
+        const targetYaw = Math.max(-0.08, Math.min(0.08, (st.curv || 0) * 1.4));
+        pv.rotation.x += (targetPitch - pv.rotation.x) * 0.22;
+        pv.rotation.z += (targetRoll - pv.rotation.z) * 0.22;
+        pv.rotation.y += (targetYaw - pv.rotation.y) * 0.22;
+      }
+
       if (mesh.userData.badge) {
         mesh.userData.badge.visible = mesh.position.distanceTo(camera.position) > 10.5 && camMode !== "onboard";
       }
