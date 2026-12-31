@@ -3,8 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pit-Wall HQ | Motorsport Actuator &amp; Sensor FDIR Fault Detector</title>
+  <title>Pit-Wall HQ | 3D Motorsport Actuator &amp; Sensor FDIR Fault Detector</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="./sim3d.js"></script>
   <style>
     :root { --bg: #07090d; --panel: #0e131b; --surface: #141b26; --border: #222b3a; --text: #f0f4f8; --muted: #94a3b8; --cyan: #00e5ff; --green: #22c55e; --red: #ff4d4f; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -14,17 +17,28 @@
     .nav-pills { display: flex; gap: 0.4rem; flex-wrap: wrap; }
     .pill { text-decoration: none; color: var(--muted); font-size: 0.78rem; padding: 0.35rem 0.7rem; border: 1px solid var(--border); border-radius: 6px; min-height: 32px; display: inline-flex; align-items: center; }
     .pill:hover, .pill.active { background: var(--surface); color: var(--text); border-color: var(--cyan); }
-    .header-main { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+    .header-main { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
     .status { display: inline-flex; align-items: center; gap: 0.45rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.75rem; color: var(--cyan); letter-spacing: 0.06em; margin-bottom: 0.35rem; }
     .led { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); }
     h1 { font-size: clamp(1.35rem, 2.5vw, 1.9rem); letter-spacing: -0.02em; }
-    .btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 0.5rem 0.9rem; border-radius: 8px; font-size: 0.85rem; text-decoration: none; cursor: pointer; font-weight: 500; min-height: 40px; display: inline-flex; align-items: center; }
-    .btn:hover { border-color: var(--cyan); }
+    .btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 0.45rem 0.85rem; border-radius: 8px; font-size: 0.82rem; text-decoration: none; cursor: pointer; font-weight: 500; min-height: 40px; display: inline-flex; align-items: center; }
+    .btn:hover, .btn.active-btn { border-color: var(--cyan); color: var(--cyan); }
     .btn-primary { background: #0284c7; border-color: #0284c7; color: #fff; }
+    .btn-primary:hover { color: #fff; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; min-width: 0; }
+    .sim-card { margin-bottom: 1.5rem; padding: 1rem; }
+    .sim-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.65rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+    .sim-controls-row { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
+    .sim-viewport-wrap { position: relative; width: 100%; height: 400px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #05070a; }
+    #world3d { width: 100%; height: 100%; }
+    .hud-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 0.6rem; margin-top: 0.75rem; }
+    .hud-cell { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.7rem; min-width: 0; }
+    .hud-lbl { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; }
+    .hud-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.02rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 0.15rem; }
     .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
     label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.35rem; }
-    select, input[type="range"] { width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.65rem; accent-color: var(--cyan); }
+    select, input[type="range"] { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.65rem; font-size: 0.82rem; accent-color: var(--cyan); }
+    .controls select, .controls input[type="range"] { width: 100%; }
     .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
     .kpi-label { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; }
     .kpi-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.6rem; font-weight: 700; margin-top: 0.25rem; font-variant-numeric: tabular-nums; }
@@ -35,7 +49,7 @@
     .model-frame { width: 100%; height: 360px; border: 0; border-radius: 8px; background: #05070a; margin-top: 0.75rem; }
     footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
     footer a { color: var(--cyan); text-decoration: none; }
-    @media (max-width: 640px) { body { padding: 1rem; } .chart-box { height: 250px; } }
+    @media (max-width: 640px) { body { padding: 1rem; } .sim-viewport-wrap { height: 280px; } .chart-box { height: 250px; } }
   </style>
 </head>
 <body>
@@ -47,13 +61,16 @@
         <a class="pill" href="https://anand0295.github.io/F1-Driver-Fingerprint-Anomaly-Detector/">Driver Fingerprint</a>
         <a class="pill" href="https://anand0295.github.io/F1-Lap-Time-Regen-Braking-Simulator/">Lap-Time &amp; ERS</a>
         <a class="pill active" href="https://anand0295.github.io/Motorsport-FDIR-Fault-Detector/">FDIR Monitor</a>
+        <a class="pill" href="https://anand0295.github.io/F1-SQL-Telemetry-Strategy-Engine/">SQL Engine</a>
+        <a class="pill" href="https://anand0295.github.io/F1-Pit-Window-Risk-Monte-Carlo/">Monte Carlo Risk</a>
+        <a class="pill" href="https://anand0295.github.io/F1-Race-Engineering-Command-Centre/">Command Centre</a>
       </div>
       <a class="pill" href="https://github.com/Anand0295/Motorsport-FDIR-Fault-Detector" target="_blank" rel="noopener">GitHub Repo</a>
     </nav>
 
     <header class="header-main">
       <div>
-        <div class="status"><span class="led"></span>AEROSPACE &amp; MOTORSPORT FDIR · REAL TIMING CONSISTENCY</div>
+        <div class="status"><span class="led"></span>3D FDIR TELEMETRY · FAULT DETECTION, ISOLATION &amp; RECOVERY</div>
         <h1>Motorsport Actuator &amp; Sensor FDIR Fault Detector</h1>
       </div>
       <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
@@ -61,6 +78,33 @@
         <a class="btn btn-primary" href="https://github.com/Anand0295/Motorsport-FDIR-Fault-Detector/blob/main/app.py" target="_blank" rel="noopener">View Streamlit Monitor (app.py)</a>
       </div>
     </header>
+
+    <section class="card sim-card" aria-label="3D FDIR Fault Injection World">
+      <div class="sim-toolbar">
+        <div>
+          <div class="card-title">Live 3D On-Track Sensor Redundancy &amp; Drift Injection Monitor</div>
+          <div class="kpi-sub">Adjust Drift % below to inject wheel-speed / timing residual fault into the 3D car loop</div>
+        </div>
+        <div class="sim-controls-row">
+          <select id="raceTrackSel" aria-label="Select 3D Circuit"></select>
+          <button class="btn active-btn" id="playPauseBtn" type="button">Pause</button>
+          <select id="camSel" aria-label="Camera Mode">
+            <option value="orbit" selected>Orbit Cam</option>
+            <option value="chase">Chase Cam</option>
+            <option value="heli">Helicopter Cam</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="sim-viewport-wrap"><div id="world3d"></div></div>
+
+      <div class="hud-grid">
+        <div class="hud-cell"><div class="hud-lbl">Reference Speed</div><div class="hud-num" id="hudSpd">-- km/h</div></div>
+        <div class="hud-cell"><div class="hud-lbl">Drifted Sensor</div><div class="hud-num" id="hudDriftSpd">-- km/h</div></div>
+        <div class="hud-cell"><div class="hud-lbl">Wheel Residual</div><div class="hud-num" id="hudSpdRes">0.0 km/h</div></div>
+        <div class="hud-cell"><div class="hud-lbl">FDIR Channel State</div><div class="hud-num" id="hudFdirState">NOMINAL</div></div>
+      </div>
+    </section>
 
     <section class="card" id="panel3d" style="margin-bottom: 1.5rem; display: none;">
       <div class="card-head">
@@ -89,13 +133,13 @@
     </section>
 
     <footer>
-      <span>Data: <code>data/f1_laps_raw.csv</code> (real 2025 F1 timing channels).</span>
+      <span>Data: <code>data/f1_laps_raw.csv</code> &amp; real 2025 <code>tracks_tel.json</code> channels.</span>
       <span>Interactive FDIR dashboard in <a href="https://github.com/Anand0295/Motorsport-FDIR-Fault-Detector/blob/main/app.py" target="_blank" rel="noopener">app.py</a>.</span>
     </footer>
   </div>
 
   <script>
-    let telemetry, chart;
+    let telemetry, chart, simCtrl, isPlaying = true;
 
     document.getElementById("toggle3d").addEventListener("click", () => {
       const panel = document.getElementById("panel3d");
@@ -105,6 +149,41 @@
       if (opening && !frame.src) {
         frame.src = "https://sketchfab.com/models/4dc0ce4effbe43d0a027aa072b437818/embed?autostart=0&ui_infos=0&ui_theme=dark";
       }
+    });
+
+    fetch("./tracks_tel.json").then(r => r.json()).then(tracksData => {
+      const races = Object.keys(tracksData);
+      const rSel = document.getElementById("raceTrackSel");
+      rSel.innerHTML = races.map(r => `<option value="${r}">${r}</option>`).join("");
+      simCtrl = window.initF1World3D({
+        containerId: "world3d",
+        tracksData,
+        initialRace: races[0],
+        onTick: ({ state }) => {
+          const driftPct = +document.getElementById("drift").value;
+          const drifted = state.spd * (1 + driftPct / 100);
+          const diff = Math.abs(drifted - state.spd);
+          document.getElementById("hudSpd").textContent = state.spd + " km/h";
+          document.getElementById("hudDriftSpd").textContent = drifted.toFixed(1) + " km/h";
+          document.getElementById("hudSpdRes").textContent = diff.toFixed(1) + " km/h";
+          const stEl = document.getElementById("hudFdirState");
+          if (driftPct > 1.5) {
+            stEl.textContent = "BACKUP SENSOR ACTIVE";
+            stEl.style.color = "#ff4d4f";
+          } else {
+            stEl.textContent = "NOMINAL";
+            stEl.style.color = "#22c55e";
+          }
+        }
+      });
+      rSel.addEventListener("change", e => simCtrl && simCtrl.setRace(e.target.value));
+      document.getElementById("camSel").addEventListener("change", e => simCtrl && simCtrl.setCameraMode(e.target.value));
+      document.getElementById("playPauseBtn").addEventListener("click", () => {
+        isPlaying = !isPlaying;
+        document.getElementById("playPauseBtn").textContent = isPlaying ? "Pause" : "Play";
+        document.getElementById("playPauseBtn").classList.toggle("active-btn", isPlaying);
+        if (simCtrl) simCtrl.setPlaying(isPlaying);
+      });
     });
 
     function updateFdir() {
