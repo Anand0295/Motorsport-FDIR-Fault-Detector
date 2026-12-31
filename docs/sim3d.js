@@ -827,6 +827,10 @@ window.initF1World3D = function initF1World3D(opts) {
     const p0 = curvePts[0], p1 = curvePts[1];
     const sDir = new THREE.Vector3().subVectors(p1, p0).normalize();
     const sSide = new THREE.Vector3().crossVectors(sDir, up).normalize();
+    let pitSign = 1;
+    const pPlus = new THREE.Vector3().copy(p0).addScaledVector(sSide, 15.5);
+    const pMinus = new THREE.Vector3().copy(p0).addScaledVector(sSide, -15.5);
+    if (minTrackDist(pMinus.x, pMinus.z) > minTrackDist(pPlus.x, pPlus.z)) pitSign = -1;
     const sfStrip = new THREE.Mesh(
       new THREE.PlaneGeometry(halfW * 1.9, 1.8),
       new THREE.MeshStandardMaterial({ map: makeStartGridTex(), roughness: 0.6 })
@@ -840,13 +844,14 @@ window.initF1World3D = function initF1World3D(opts) {
     populateRealGlbStadium(refPts, curvePts, myToken);
 
     if (camMode === "orbit") {
-      const camAnchor = new THREE.Vector3().copy(p0).addScaledVector(sDir, -24).addScaledVector(sSide, 16);
-      camera.position.set(camAnchor.x, p0.y + 15.5, camAnchor.z);
+      // Frame from clear elevated angle looking across Start Gantry & Paddock without roof foreground occlusion
+      const camAnchor = new THREE.Vector3().copy(p0).addScaledVector(sDir, -24).addScaledVector(sSide, -pitSign * 14);
+      camera.position.set(camAnchor.x, p0.y + 19.5, camAnchor.z);
       if (controls) {
-        controls.target.set(p0.x + sDir.x * 10, p0.y + 1.5, p0.z + sDir.z * 10);
+        controls.target.set(p0.x + sDir.x * 12, p0.y + 2.0, p0.z + sDir.z * 12);
         controls.update();
       } else {
-        camera.lookAt(p0.x + sDir.x * 10, p0.y + 1.5, p0.z + sDir.z * 10);
+        camera.lookAt(p0.x + sDir.x * 12, p0.y + 2.0, p0.z + sDir.z * 12);
       }
     }
 
@@ -1000,9 +1005,13 @@ window.initF1World3D = function initF1World3D(opts) {
         const p0 = curvePts[0], p1 = curvePts[1];
         const sDir = new THREE.Vector3().subVectors(p1, p0).normalize();
         const sSide = new THREE.Vector3().crossVectors(sDir, new THREE.Vector3(0, 1, 0)).normalize();
-        const camAnchor = new THREE.Vector3().copy(p0).addScaledVector(sDir, -24).addScaledVector(sSide, 16);
-        camera.position.set(camAnchor.x, p0.y + 15.5, camAnchor.z);
-        if (controls) { controls.target.set(p0.x + sDir.x * 10, p0.y + 1.5, p0.z + sDir.z * 10); controls.update(); }
+        let pitSign = 1;
+        const pPlus = new THREE.Vector3().copy(p0).addScaledVector(sSide, 15.5);
+        const pMinus = new THREE.Vector3().copy(p0).addScaledVector(sSide, -15.5);
+        if (minTrackDist(pMinus.x, pMinus.z) > minTrackDist(pPlus.x, pPlus.z)) pitSign = -1;
+        const camAnchor = new THREE.Vector3().copy(p0).addScaledVector(sDir, -24).addScaledVector(sSide, -pitSign * 14);
+        camera.position.set(camAnchor.x, p0.y + 19.5, camAnchor.z);
+        if (controls) { controls.target.set(p0.x + sDir.x * 12, p0.y + 2.0, p0.z + sDir.z * 12); controls.update(); }
       }
     },
     setExtraState: (s) => Object.assign(extraState, s),
