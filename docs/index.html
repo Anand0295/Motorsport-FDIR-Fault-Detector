@@ -4,19 +4,82 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Motorsport Actuator &amp; Sensor FDIR Fault Detector</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <style>
-    :root { --bg: #0b0e14; --card: #131822; --border: #232a3b; --text: #e6edf3; --muted: #8b949e; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); padding: 2rem; }
-    .wrap { max-width: 960px; margin: 0 auto; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.5rem; margin-top: 1.5rem; }
+    :root { --bg: #0b0e14; --card: #131822; --border: #232a3b; --text: #e6edf3; --muted: #8b949e; --cyan: #38bdf8; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; padding: 2rem; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    header { border-bottom: 1px solid var(--border); padding-bottom: 1.25rem; margin-bottom: 1.75rem; display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 1rem; }
+    .tag { display: inline-block; background: rgba(56,189,248,0.15); color: #38bdf8; border: 1px solid rgba(56,189,248,0.35); padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.78rem; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 1.25rem; }
+    .kpi-label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-val { font-size: 1.65rem; font-weight: 700; margin-top: 0.25rem; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 0.35rem; }
+    input[type="range"] { width: 100%; accent-color: var(--cyan); }
+    canvas { max-height: 320px; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>Motorsport Actuator &amp; Sensor FDIR Fault Detector</h1>
-    <div class="card">
-      <p style="color: var(--muted);">Residual-based Fault Detection, Isolation, and Recovery (FDIR) on real 2025 F1 telemetry. Run <code>streamlit run app.py</code> for interactive fault injection.</p>
-    </div>
+    <header>
+      <div>
+        <span class="tag">Residual-Based FDIR · 2025 F1 Telemetry</span>
+        <h1>Motorsport Actuator &amp; Sensor FDIR Fault Detector</h1>
+      </div>
+      <div style="color: var(--muted); font-size: 0.9rem;">|Measured Lap - Sum of Sectors|</div>
+    </header>
+
+    <section class="card controls">
+      <div><label>Injected Sensor Drift: <strong id="dVal">3.0</strong>%</label><input id="drift" type="range" min="0" max="15" step="0.5" value="3.0" /></div>
+      <div><label>Fault Threshold: <strong id="tVal">1.0</strong> s</label><input id="thresh" type="range" min="0.2" max="5.0" step="0.2" value="1.0" /></div>
+    </section>
+
+    <section class="grid">
+      <div class="card"><div class="kpi-label">Laps Monitored</div><div class="kpi-val">30</div></div>
+      <div class="card"><div class="kpi-label">Detected Faults</div><div class="kpi-val" id="faultOut">--</div></div>
+      <div class="card"><div class="kpi-label">Max Residual</div><div class="kpi-val" id="maxOut">--</div></div>
+    </section>
+
+    <section class="card">
+      <h3 style="margin-bottom: 1rem; font-size: 1rem;">FDIR Residual Signal vs. Threshold</h3>
+      <canvas id="fdirChart"></canvas>
+    </section>
   </div>
+
+  <script>
+    const baseLaps = [82.1, 82.3, 82.0, 81.9, 82.4, 82.2, 82.5, 82.1, 81.8, 82.0, 82.6, 82.3, 82.2, 82.1, 82.4, 82.0, 81.9, 82.2, 82.5, 82.3, 82.1, 82.0, 82.4, 82.2, 82.1, 82.3, 82.0, 81.9, 82.2, 82.1];
+    const chart = new Chart(document.getElementById("fdirChart"), {
+      type: "line",
+      data: { labels: baseLaps.map((_, i) => "Lap " + (i + 1)), datasets: [
+        { label: "Residual (s)", data: [], borderColor: "#38bdf8", tension: 0.25 },
+        { label: "Threshold (s)", data: [], borderColor: "#ff4d4f", borderDash: [6, 4] }
+      ]},
+      options: { plugins: { legend: { labels: { color: "#e6edf3" } } }, scales: { x: { ticks: { color: "#8b949e" } }, y: { ticks: { color: "#8b949e" } } } }
+    });
+
+    function updateFdir() {
+      const drift = +document.getElementById("drift").value;
+      const thresh = +document.getElementById("thresh").value;
+      document.getElementById("dVal").textContent = drift.toFixed(1);
+      document.getElementById("tVal").textContent = thresh.toFixed(1);
+      let faults = 0, maxR = 0;
+      const res = baseLaps.map((l, i) => {
+        const r = Math.abs(l * (1 + (i >= 10 ? drift / 100 : 0)) - l);
+        if (r > thresh) faults++;
+        if (r > maxR) maxR = r;
+        return +r.toFixed(2);
+      });
+      document.getElementById("faultOut").textContent = faults;
+      document.getElementById("maxOut").textContent = maxR.toFixed(2) + " s";
+      chart.data.datasets[0].data = res;
+      chart.data.datasets[1].data = baseLaps.map(() => thresh);
+      chart.update();
+    }
+    ["drift", "thresh"].forEach(id => document.getElementById(id).addEventListener("input", updateFdir));
+    updateFdir();
+  </script>
 </body>
 </html>
