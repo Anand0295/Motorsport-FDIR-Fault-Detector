@@ -101,24 +101,22 @@ window.initF1World3D = function initF1World3D(opts) {
     c.width = 512;
     c.height = 512;
     const ctx = c.getContext("2d");
-    ctx.fillStyle = "#2d5222";
+    ctx.fillStyle = "#2b4d22";
     ctx.fillRect(0, 0, 512, 512);
-    // Mowed circuit infield stripes
     for (let y = 0; y < 512; y += 32) {
-      ctx.fillStyle = (y / 32) % 2 === 0 ? "rgba(74, 128, 44, 0.35)" : "rgba(28, 56, 20, 0.25)";
+      ctx.fillStyle = (y / 32) % 2 === 0 ? "rgba(74, 128, 44, 0.14)" : "rgba(24, 48, 18, 0.14)";
       ctx.fillRect(0, y, 512, 32);
     }
-    // Organic turf grain
-    for (let i = 0; i < 4500; i++) {
+    for (let i = 0; i < 6500; i++) {
       const gx = (i * 197 + 13) % 512;
       const gy = (i * 311 + 29) % 512;
-      ctx.fillStyle = i % 3 === 0 ? "rgba(122,168,72,0.22)" : "rgba(20,42,16,0.26)";
+      ctx.fillStyle = i % 3 === 0 ? "rgba(116,158,68,0.18)" : "rgba(18,38,14,0.2)";
       ctx.fillRect(gx, gy, 3, 2);
     }
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(34, 34);
+    tex.repeat.set(42, 42);
     tex.encoding = THREE.sRGBEncoding || 3001;
     return tex;
   }
@@ -311,10 +309,10 @@ window.initF1World3D = function initF1World3D(opts) {
       ctx.fillText(label, 64, 25);
     }
     const tex = new THREE.CanvasTexture(canvas);
-    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: true });
     const spr = new THREE.Sprite(mat);
-    spr.scale.set(5.0, 1.85, 1);
-    spr.position.set(0, 2.75, 0);
+    spr.scale.set(3.2, 1.2, 1);
+    spr.position.set(0, 2.35, 0);
     return spr;
   }
 
@@ -452,6 +450,7 @@ window.initF1World3D = function initF1World3D(opts) {
 
     const badge = makeBadgeSprite(drv, pal.hex);
     root.add(badge);
+    root.userData.badge = badge;
     root.scale.set(1.38, 1.38, 1.38);
 
     attachRealGlb(root, drv, placeholder);
@@ -714,17 +713,17 @@ window.initF1World3D = function initF1World3D(opts) {
       gantry.position.copy(p);
 
       const postMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, metalness: 0.6, roughness: 0.4 });
-      const leftP = new THREE.Mesh(new THREE.BoxGeometry(0.55, 6.4, 0.55), postMat);
-      leftP.position.copy(s).multiplyScalar(-5.4); leftP.position.y = 3.2; leftP.castShadow = true;
-      const rightP = new THREE.Mesh(new THREE.BoxGeometry(0.55, 6.4, 0.55), postMat);
-      rightP.position.copy(s).multiplyScalar(5.4); rightP.position.y = 3.2; rightP.castShadow = true;
+      const leftP = new THREE.Mesh(new THREE.BoxGeometry(0.55, 8.6, 0.55), postMat);
+      leftP.position.copy(s).multiplyScalar(-5.4); leftP.position.y = 4.3; leftP.castShadow = true;
+      const rightP = new THREE.Mesh(new THREE.BoxGeometry(0.55, 8.6, 0.55), postMat);
+      rightP.position.copy(s).multiplyScalar(5.4); rightP.position.y = 4.3; rightP.castShadow = true;
 
       const rotY = Math.atan2(s.x, s.z) + Math.PI / 2;
       const beam = new THREE.Mesh(
-        new THREE.BoxGeometry(11.8, 1.4, 0.8),
+        new THREE.BoxGeometry(11.8, 1.45, 0.8),
         new THREE.MeshStandardMaterial({ map: bi === 0 ? bridgeTex : bridge2Tex, roughness: 0.35 })
       );
-      beam.position.y = 6.0;
+      beam.position.y = 8.1;
       beam.rotation.y = rotY;
       beam.castShadow = true;
       gantry.add(leftP, rightP, beam);
@@ -736,7 +735,7 @@ window.initF1World3D = function initF1World3D(opts) {
             new THREE.BoxGeometry(0.55, 0.85, 0.95),
             new THREE.MeshStandardMaterial({ color: 0x090d16 })
           );
-          pod.position.set(s.x * l * 1.45, 5.1, s.z * l * 1.45);
+          pod.position.set(s.x * l * 1.45, 7.05, s.z * l * 1.45);
           pod.rotation.y = rotY;
           const led = new THREE.Mesh(
             new THREE.SphereGeometry(0.18, 8, 8),
@@ -805,20 +804,20 @@ window.initF1World3D = function initF1World3D(opts) {
 
     // Instanced Trackside Trees & Foliage around Earth Infield / Perimeter
     const treePositions = [];
-    for (let i = 0; i < 380; i++) {
+    for (let i = 0; i < 360; i++) {
       const ang = (i * 2.39996) % 6.283;
-      const rad = 30 + ((i * 37) % 210);
+      const rad = 32 + ((i * 37) % 210);
       const tx = Math.cos(ang) * rad;
       const tz = Math.sin(ang) * rad;
-      if (minTrackDist(tx, tz) < 14.5) continue;
-      if (placedStands.some((st) => Math.hypot(st.x - tx, st.z - tz) < 16)) continue;
-      treePositions.push({ x: tx, z: tz, sc: 0.75 + (i % 5) * 0.24 });
+      if (minTrackDist(tx, tz) < 17.5) continue;
+      if (placedStands.some((st) => Math.hypot(st.x - tx, st.z - tz) < 18)) continue;
+      treePositions.push({ x: tx, z: tz, sc: 0.65 + (i % 4) * 0.2 });
     }
     if (treePositions.length) {
-      const trunkGeo = new THREE.CylinderGeometry(0.24, 0.36, 2.2, 6);
+      const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, 2.0, 6);
       const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5c3a21, roughness: 0.95 });
-      const crownGeo = new THREE.ConeGeometry(1.9, 5.4, 7);
-      const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
+      const crownGeo = new THREE.ConeGeometry(1.35, 4.4, 8);
+      const crownMat = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true });
       const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treePositions.length);
       const crowns = new THREE.InstancedMesh(crownGeo, crownMat, treePositions.length);
       crowns.castShadow = true;
@@ -1126,6 +1125,9 @@ window.initF1World3D = function initF1World3D(opts) {
       mesh.position.copy(st.pos);
       mesh.position.y += 0.1;
       mesh.lookAt(st.look.x, st.pos.y + 0.1, st.look.z);
+      if (mesh.userData.badge) {
+        mesh.userData.badge.visible = mesh.position.distanceTo(camera.position) > 10.5 && camMode !== "onboard";
+      }
 
       const spinDelta = (st.spd / 3.6) * dt * playbackSpeed * 0.65;
       if (mesh.userData.glbWheels) {
@@ -1155,14 +1157,15 @@ window.initF1World3D = function initF1World3D(opts) {
 
     if (focusState) {
       if (camMode === "chase") {
-        const back = new THREE.Vector3().subVectors(focusState.pos, focusState.look).normalize().multiplyScalar(13.5);
-        camera.position.lerp(new THREE.Vector3(focusState.pos.x + back.x, focusState.pos.y + 4.4, focusState.pos.z + back.z), 0.14);
-        camera.lookAt(focusState.look.x, focusState.pos.y + 1.05, focusState.look.z);
+        const fwd = new THREE.Vector3().subVectors(focusState.look, focusState.pos).normalize();
+        const backPos = new THREE.Vector3().copy(focusState.pos).addScaledVector(fwd, -8.5);
+        camera.position.lerp(new THREE.Vector3(backPos.x, focusState.pos.y + 3.0, backPos.z), 0.28);
+        camera.lookAt(focusState.pos.x + fwd.x * 16, focusState.pos.y + 1.0, focusState.pos.z + fwd.z * 16);
         if (controls) controls.target.copy(focusState.pos);
       } else if (camMode === "onboard") {
-        const back = new THREE.Vector3().subVectors(focusState.pos, focusState.look).normalize().multiplyScalar(1.2);
-        camera.position.set(focusState.pos.x + back.x, focusState.pos.y + 2.35, focusState.pos.z + back.z);
-        camera.lookAt(focusState.look.x, focusState.pos.y + 1.0, focusState.look.z);
+        const fwd = new THREE.Vector3().subVectors(focusState.look, focusState.pos).normalize();
+        camera.position.set(focusState.pos.x + fwd.x * 0.4, focusState.pos.y + 2.1, focusState.pos.z + fwd.z * 0.4);
+        camera.lookAt(focusState.pos.x + fwd.x * 22, focusState.pos.y + 0.85, focusState.pos.z + fwd.z * 22);
         if (controls) controls.target.copy(focusState.look);
       } else if (camMode === "heli") {
         camera.position.lerp(new THREE.Vector3(focusState.pos.x + 25, focusState.pos.y + 40, focusState.pos.z + 25), 0.08);
