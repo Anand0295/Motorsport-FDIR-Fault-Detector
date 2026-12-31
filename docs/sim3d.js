@@ -4,12 +4,34 @@ window.initF1World3D = function initF1World3D(opts) {
   if (!container || typeof THREE === "undefined") return null;
 
   const DRIVER_COLORS = {
-    VER: { body: 0x172554, accent: 0xef4444, hex: "#3b82f6", tyre: 0xfacc15, glb: "chassis-navy.glb", yaw: 0, spinAxis: "x" },
-    NOR: { body: 0xff8000, accent: 0x111827, hex: "#ff8000", tyre: 0xf8fafc, glb: "chassis-mclaren.glb", yaw: 0, spinAxis: "x" },
-    LEC: { body: 0x005aff, accent: 0xf8fafc, hex: "#38bdf8", tyre: 0xff3b30, glb: "chassis-williams.glb", yaw: Math.PI / 2, spinAxis: "z" },
-    PIA: { body: 0xf97316, accent: 0x0ea5e9, hex: "#fb923c", tyre: 0xfacc15, glb: "chassis-mclaren.glb", yaw: 0, spinAxis: "x" },
-    HAM: { body: 0x94a3b8, accent: 0x14b8a6, hex: "#14b8a6", tyre: 0xf8fafc, glb: "chassis-silver.glb", yaw: Math.PI / 2, spinAxis: "z" }
+    VER: { body: 0x172554, accent: 0xef4444, hex: "#3b82f6", tyre: 0xfacc15, glb: "chassis-navy.glb", yaw: 0, spinAxis: "x", pace: 1.018, agg: 0.92, pitLap: 1, nextTyre: "#f8fafc" },
+    NOR: { body: 0xff8000, accent: 0x111827, hex: "#ff8000", tyre: 0xf8fafc, glb: "chassis-mclaren.glb", yaw: 0, spinAxis: "x", pace: 1.014, agg: 0.88, pitLap: 2, nextTyre: "#ef4444" },
+    LEC: { body: 0x005aff, accent: 0xf8fafc, hex: "#38bdf8", tyre: 0xff3b30, glb: "chassis-williams.glb", yaw: Math.PI / 2, spinAxis: "z", pace: 1.006, agg: 0.85, pitLap: 2, nextTyre: "#facc15" },
+    PIA: { body: 0xf97316, accent: 0x0ea5e9, hex: "#fb923c", tyre: 0xfacc15, glb: "chassis-mclaren.glb", yaw: 0, spinAxis: "x", pace: 1.001, agg: 0.80, pitLap: 3, nextTyre: "#f8fafc" },
+    HAM: { body: 0x94a3b8, accent: 0x14b8a6, hex: "#14b8a6", tyre: 0xf8fafc, glb: "chassis-silver.glb", yaw: Math.PI / 2, spinAxis: "z", pace: 0.996, agg: 0.78, pitLap: 3, nextTyre: "#ef4444" }
   };
+
+  function skinCarTyreCompound(rootObj, tyreHexNum) {
+    const wallCol = new THREE.Color(tyreHexNum).lerp(new THREE.Color(0x18181b), 0.35);
+    rootObj.traverse((node) => {
+      if (!node.isMesh || !node.material) return;
+      const mats = Array.isArray(node.material) ? node.material : [node.material];
+      const nextMats = mats.map((orig) => {
+        const mn = (orig.name || "").toLowerCase();
+        const isWall = mn.includes("sidewall") || mn === "ext_tyre" || mn === "tyres";
+        const isRubber = mn.includes("slickrubber");
+        if (!isWall && !isRubber) return orig;
+        const m = orig.clone();
+        if (isWall) m.color.copy(wallCol);
+        else m.color.setHex(0x18181b);
+        if (m.emissive) m.emissive.setHex(0x000000);
+        m.emissiveIntensity = 0;
+        m.roughness = 0.74;
+        return m;
+      });
+      node.material = Array.isArray(node.material) ? nextMats : nextMats[0];
+    });
+  }
 
   const MODEL_BASE = "https://anand0295.github.io/F1-Race-Engineering-Command-Centre/models/";
   const WORLD_BASE = MODEL_BASE + "world/";
@@ -282,6 +304,10 @@ window.initF1World3D = function initF1World3D(opts) {
   let focusDrvOverride = null;
   let carMeshes = {};
   let curvePts = [];
+  let pitBoxSign = 1;
+  let pitCrewSlots = [];
+  let aiBrains = {};
+  let simPitResetNonce = 0;
   let curveSides = [];
   let curveCurvatures = [];
   let racingLineOffsets = [];
@@ -368,6 +394,7 @@ window.initF1World3D = function initF1World3D(opts) {
         root.userData.glbDrsBase = glbDrs.rotation.x;
       }
       root.userData.spinAxis = pal.spinAxis;
+      skinCarTyreCompound(clone, pal.tyre);
     });
 
     return root;
@@ -452,7 +479,8 @@ window.initF1World3D = function initF1World3D(opts) {
       loadGlb(WORLD_BASE + "kenney_billboard.glb"),
       loadGlb(WORLD_BASE + "scenery_pine_tree.glb"),
       loadGlb(WORLD_BASE + "football_spectator.glb"),
-      loadGlb(WORLD_BASE + "grandStandCovered.glb")
+      loadGlb(WORLD_BASE + "grandStandCovered.glb"),
+      loadGlb(WORLD_BASE + "pit_crew.glb")
     ]).then(([
       vipStandScene,
       paddockScene,
@@ -464,7 +492,8 @@ window.initF1World3D = function initF1World3D(opts) {
       billboardScene,
       pineScene,
       spectatorScene,
-      kenneyStandScene
+      kenneyStandScene,
+      pitCrewScene
     ]) => {
       if (myToken !== buildToken) return;
 
@@ -500,7 +529,9 @@ window.initF1World3D = function initF1World3D(opts) {
         });
       }
 
-      // 2. Downloaded F1 Pit-Lane Paddock Complex beside Start/Finish
+      // 2. Downloaded F1 Pit-Lane Paddock Complex beside Start/Finish + Pit-Lane Ribbon & Animated Pit Crew
+      pitBoxSign = pitSign;
+      pitCrewSlots = [];
       if (paddockScene) {
         const px = s0.x + sSide.x * pitSign * 16.5;
         const pz = s0.z + sSide.z * pitSign * 16.5;
@@ -511,6 +542,88 @@ window.initF1World3D = function initF1World3D(opts) {
           pad.rotation.y = Math.atan2(sDir.x, sDir.z) + (pitSign > 0 ? Math.PI : 0);
           stadiumGroup.add(pad);
         }
+      }
+
+      // Pit lane strip running cleanly alongside paddock (u = -0.07 .. +0.085)
+      if (curve.length > 20) {
+        const pitStripPts = [];
+        const steps = 44;
+        for (let k = 0; k <= steps; k++) {
+          const uc = -0.07 + (k / steps) * 0.16;
+          const uw = ((uc % 1) + 1) % 1;
+          const fIdx = Math.floor(uw * (curve.length - 1));
+          const pA = curve[fIdx], pB = curve[(fIdx + 1) % curve.length];
+          const d = new THREE.Vector3().subVectors(pB, pA).normalize();
+          const sd = new THREE.Vector3().crossVectors(d, up).normalize();
+          let lat = 11.2;
+          if (uc < -0.025) {
+            const blend = Math.max(0, Math.min(1, (uc - -0.07) / 0.045));
+            lat = 11.2 * (blend * blend * (3 - 2 * blend));
+          } else if (uc > 0.045) {
+            const blend = 1 - Math.max(0, Math.min(1, (uc - 0.045) / 0.045));
+            lat = 11.2 * (blend * blend * (3 - 2 * blend));
+          }
+          pitStripPts.push(new THREE.Vector3(pA.x + sd.x * pitSign * lat, pA.y + 0.04, pA.z + sd.z * pitSign * lat));
+        }
+        const pitVerts = [];
+        const pitIdx = [];
+        for (let i = 0; i < pitStripPts.length; i++) {
+          const prevP = pitStripPts[Math.max(0, i - 1)], nextP = pitStripPts[Math.min(pitStripPts.length - 1, i + 1)];
+          const dir = new THREE.Vector3().subVectors(nextP, prevP).normalize();
+          const nrm = new THREE.Vector3().crossVectors(dir, up).normalize();
+          pitVerts.push(
+            pitStripPts[i].x - nrm.x * 2.15, pitStripPts[i].y, pitStripPts[i].z - nrm.z * 2.15,
+            pitStripPts[i].x + nrm.x * 2.15, pitStripPts[i].y, pitStripPts[i].z + nrm.z * 2.15
+          );
+          if (i < pitStripPts.length - 1) {
+            const a = i * 2, b = a + 1, c = a + 2, d2 = a + 3;
+            pitIdx.push(a, c, b, b, c, d2);
+          }
+        }
+        const pitGeo = new THREE.BufferGeometry();
+        pitGeo.setAttribute("position", new THREE.Float32BufferAttribute(pitVerts, 3));
+        pitGeo.setIndex(pitIdx);
+        pitGeo.computeVertexNormals();
+        stadiumGroup.add(new THREE.Mesh(pitGeo, new THREE.MeshStandardMaterial({ color: 0x262930, roughness: 0.85, side: THREE.DoubleSide })));
+      }
+
+      if (pitCrewScene) {
+        const teamKeys = ["VER", "NOR", "LEC", "PIA", "HAM"];
+        teamKeys.forEach((drv, dIdx) => {
+          const boxU = 0.002 + dIdx * 0.0075;
+          const bIdx = Math.floor(boxU * (curve.length - 1));
+          const bA = curve[bIdx], bB = curve[(bIdx + 1) % curve.length];
+          const bDir = new THREE.Vector3().subVectors(bB, bA).normalize();
+          const bSide = new THREE.Vector3().crossVectors(bDir, up).normalize();
+          const bx = bA.x + bSide.x * pitSign * 11.2;
+          const bz = bA.z + bSide.z * pitSign * 11.2;
+          const carYaw = Math.atan2(bDir.x, bDir.z);
+          const colHex = (DRIVER_COLORS[drv] && DRIVER_COLORS[drv].accent) || 0xef4444;
+          const layout = [
+            { df: 1.4, ds: 1.65, yawOff: Math.PI },
+            { df: 1.4, ds: -1.65, yawOff: 0 },
+            { df: -1.35, ds: 1.65, yawOff: Math.PI },
+            { df: -1.35, ds: -1.65, yawOff: 0 },
+          ];
+          layout.forEach((sl, k) => {
+            const crew = groundClone(pitCrewScene, 0.86, bA.y);
+            crew.position.set(
+              bx + bDir.x * sl.df + bSide.x * pitSign * sl.ds,
+              bA.y,
+              bz + bDir.z * sl.df + bSide.z * pitSign * sl.ds
+            );
+            crew.rotation.y = carYaw + sl.yawOff;
+            crew.traverse((node) => {
+              if (node.isMesh && node.material) {
+                const m = node.material.clone();
+                if (m.color && m.color.b > m.color.r * 1.2) m.color.setHex(colHex).multiplyScalar(0.8);
+                node.material = m;
+              }
+            });
+            stadiumGroup.add(crew);
+            pitCrewSlots.push({ drv, obj: crew, baseY: bA.y, phase: k * 1.4 + dIdx });
+          });
+        });
       }
 
       // 3. Downloaded VIP Covered Grandstands + Crowd Slots
@@ -958,12 +1071,128 @@ window.initF1World3D = function initF1World3D(opts) {
   }
 
   let crowdTick = 0;
+  function computeF1PitOffset(uRaw, pitPhase) {
+    if (pitPhase === "track") return 0;
+    const u = ((uRaw % 1) + 1) % 1;
+    const uc = u > 0.5 ? u - 1 : u;
+    if (uc < -0.07) return 0;
+    if (uc < -0.025) {
+      const t = (uc - -0.07) / 0.045;
+      return 11.2 * (t * t * (3 - 2 * t));
+    }
+    if (uc <= 0.045) return 11.2;
+    if (uc <= 0.09) {
+      const t = 1 - (uc - 0.045) / 0.045;
+      return 11.2 * (t * t * (3 - 2 * t));
+    }
+    return 0;
+  }
+
+  function resetAiBrains(baseU) {
+    aiBrains = {};
+    const order = activeDrivers.length ? activeDrivers : ["VER", "NOR", "LEC", "PIA", "HAM"];
+    order.forEach((drv, idx) => {
+      const dc = DRIVER_COLORS[drv] || { pace: 1.0, agg: 0.8, pitLap: 2, nextTyre: "#f8fafc", tyre: 0xfacc15 };
+      aiBrains[drv] = {
+        u: ((baseU - idx * 0.011) % 1 + 1) % 1,
+        lap: 1,
+        pitLap: dc.pitLap || ((idx % 3) + 1),
+        pitPhase: "track",
+        pitTimer: 0,
+        wear: 0.04 + idx * 0.03,
+        latOff: idx % 2 === 0 ? 1.4 : -1.4,
+        pace: dc.pace || 1.0,
+        agg: dc.agg || 0.8,
+        curSpd: 240,
+        nextTyre: dc.nextTyre || "#f8fafc"
+      };
+    });
+  }
+
   function animate(now) {
     requestAnimationFrame(animate);
     const dt = Math.min((now - lastTs) / 1000, 0.1);
     lastTs = now;
-    if (playing && activeDrivers.length) {
-      simProgress = (simProgress + (dt * playbackSpeed) / lapDuration) % 1;
+
+    if (activeDrivers.length && activeDrivers.some((d) => !aiBrains[d])) {
+      resetAiBrains(simProgress);
+    }
+
+    const focusDrv = (focusDrvOverride && activeDrivers.includes(focusDrvOverride))
+      ? focusDrvOverride
+      : activeDrivers[0];
+
+    const stepDt = playing && activeDrivers.length ? dt * playbackSpeed : 0;
+    const isSc = !!(extraState && (extraState.sc || extraState.safetyCar));
+    const speedScale = isSc ? 0.52 : 1.0;
+
+    // Independent per-car AI brain update + autonomous pit stops
+    if (stepDt > 0 && curvePts.length >= 2) {
+      const uLen = activeDrivers.length;
+      for (let i = 0; i < uLen; i++) {
+        const drv = activeDrivers[i];
+        const b = aiBrains[drv];
+        if (!b) continue;
+        const dc = DRIVER_COLORS[drv] || { tyre: 0xfacc15 };
+        const sampled = sampleCarState(drv, b.u, 0);
+        if (!sampled) continue;
+
+        if (b.pitPhase === "track" && !isSc && b.lap >= b.pitLap && b.u >= 0.905 && b.u <= 0.935) {
+          b.pitPhase = "entry";
+          b.pitTimer = 0;
+        }
+
+        if (b.pitPhase !== "track") {
+          const boxU = 0.002 + i * 0.0075;
+          if (b.pitPhase === "entry" && Math.abs(b.u - boxU) < 0.0065) {
+            b.pitPhase = "box";
+            b.pitTimer = 2.4;
+            b.curSpd = 0;
+          } else if (b.pitPhase === "box") {
+            b.curSpd = 0;
+            b.pitTimer = Math.max(0, b.pitTimer - stepDt);
+            if (b.pitTimer <= 0.01) {
+              b.wear = 0.02;
+              b.pitLap += 3;
+              b.pitPhase = "exit";
+              const swappedHex = parseInt(b.nextTyre.replace("#", ""), 16);
+              if (carMeshes[drv]) skinCarTyreCompound(carMeshes[drv], swappedHex);
+              b.nextTyre = b.nextTyre === "#f8fafc" ? "#ef4444" : "#facc15";
+            }
+          } else {
+            b.curSpd = 80;
+            b.u = (b.u + (80 / 3.6) * stepDt / 4800 * (lapDuration * 65 / 85)) % 1;
+            if (b.pitPhase === "exit" && b.u > 0.092 && b.u < 0.3) b.pitPhase = "track";
+          }
+        } else {
+          // Check traffic ahead for DRS slipstream overtake & lateral avoidance
+          let blocked = false;
+          let targetLat = Math.sin(b.u * Math.PI * 6 + i * 2.1) * 1.45;
+          for (let j = 0; j < uLen; j++) {
+            if (i === j) continue;
+            const ob = aiBrains[activeDrivers[j]];
+            if (!ob || ob.pitPhase !== "track") continue;
+            const du = ((ob.u - b.u) + 1) % 1;
+            if (du > 0.001 && du < 0.025) {
+              blocked = true;
+              targetLat = ob.latOff >= 0 ? -3.1 : 3.1;
+              break;
+            }
+          }
+          const drsBonus = blocked && sampled.drs >= 10 ? 1.045 : 1.0;
+          const wearFactor = Math.max(0.88, 1 - b.wear * 0.14);
+          const targetSpd = Math.max(60, (sampled.spd || 210) * b.pace * wearFactor * drsBonus * speedScale);
+          b.curSpd += (targetSpd - b.curSpd) * Math.min(1, stepDt * 4.5);
+          b.latOff += (targetLat - b.latOff) * Math.min(1, stepDt * (blocked ? 2.8 : 1.1));
+
+          const prevU = b.u;
+          const du = (b.curSpd / (sampled.spd || 210)) * (stepDt / lapDuration);
+          b.u = (b.u + du) % 1;
+          b.wear = Math.min(0.85, b.wear + du * 0.35);
+          if (prevU > 0.85 && b.u < 0.15) b.lap += 1;
+        }
+      }
+      if (focusDrv && aiBrains[focusDrv]) simProgress = aiBrains[focusDrv].u;
     }
 
     const hAng = now * 0.00018;
@@ -986,35 +1215,61 @@ window.initF1World3D = function initF1World3D(opts) {
       mesh.instanceMatrix.needsUpdate = true;
     }
 
-    const focusDrv = (focusDrvOverride && activeDrivers.includes(focusDrvOverride))
-      ? focusDrvOverride
-      : activeDrivers[0];
+    // Animate real pit_crew.glb mechanics during active team pit stops
+    if (pitCrewSlots.length) {
+      const cwSec = now * 0.015;
+      for (let k = 0; k < pitCrewSlots.length; k++) {
+        const slot = pitCrewSlots[k];
+        const busy = aiBrains[slot.drv] && aiBrains[slot.drv].pitPhase === "box";
+        if (busy) {
+          slot.obj.position.y = slot.baseY - 0.15 + Math.abs(Math.sin(cwSec + slot.phase)) * 0.09;
+          slot.obj.rotation.x = 0.28;
+        } else {
+          slot.obj.position.y = slot.baseY;
+          slot.obj.rotation.x = 0;
+        }
+      }
+    }
+
     let focusState = null;
     const mapPositions = [];
+    const upVec = new THREE.Vector3(0, 1, 0);
 
-    const raceSec = now * 0.001;
-    activeDrivers.forEach((drv, idx) => {
-      // Dynamic slipstream battle spacing & overtaking lane weave rather than frozen rails
-      const battleGap = idx === 0 ? 0 : (-idx * 0.011 + Math.sin(raceSec * 0.35 + idx * 1.8) * 0.0045);
-      const battleLat = idx === 0
-        ? Math.sin(raceSec * 0.45) * 0.35
-        : (Math.sin(raceSec * 0.65 + idx * 2.1) * 1.35 + (idx % 2 === 0 ? 0.55 : -0.55));
-      const st = sampleCarState(drv, simProgress + battleGap, battleLat);
+    activeDrivers.forEach((drv) => {
+      const b = aiBrains[drv];
+      if (!b) return;
+      const st = sampleCarState(drv, b.u, b.pitPhase === "track" ? b.latOff : 0);
       const mesh = carMeshes[drv];
       if (!st || !mesh) return;
+
+      if (b.pitPhase !== "track") {
+        const pitLat = computeF1PitOffset(b.u, b.pitPhase);
+        const dir = new THREE.Vector3().subVectors(st.look, st.pos).normalize();
+        const sd = new THREE.Vector3().crossVectors(dir, upVec).normalize();
+        st.pos.addScaledVector(sd, pitBoxSign * pitLat);
+        st.look.addScaledVector(sd, pitBoxSign * computeF1PitOffset(b.u + 0.005, b.pitPhase));
+        st.spd = Math.round(b.curSpd);
+        st.brk = b.pitPhase === "box" ? 100 : 0;
+        st.drs = 0;
+      } else {
+        st.spd = Math.round(b.curSpd);
+      }
+
       if (drv === focusDrv) focusState = st;
       mapPositions.push({ drv, pos: st.pos });
 
       mesh.position.copy(st.pos);
       mesh.position.y += 0.1;
-      mesh.lookAt(st.look.x, st.pos.y + 0.1, st.look.z);
+      if (b.pitPhase !== "box") {
+        mesh.lookAt(st.look.x, st.pos.y + 0.1, st.look.z);
+      }
 
       // Authentic corner roll, brake nose-dive pitch & apex slip yaw
       if (mesh.userData.chassisPivot) {
         const pv = mesh.userData.chassisPivot;
         const targetPitch = st.brk > 0 ? 0.028 : ((st.ax || 0) > 0.35 ? -0.014 : 0);
-        const targetRoll = Math.max(-0.055, Math.min(0.055, -(st.ay || st.curv * 18) * 0.016));
-        const targetYaw = Math.max(-0.08, Math.min(0.08, (st.curv || 0) * 1.4));
+        const targetRoll = b.pitPhase !== "track" ? 0 : Math.max(-0.055, Math.min(0.055, -(st.ay || st.curv * 18) * 0.016));
+        const targetYaw = b.pitPhase !== "track" ? 0 : Math.max(-0.08, Math.min(0.08, (st.curv || 0) * 1.4));
         pv.rotation.x += (targetPitch - pv.rotation.x) * 0.22;
         pv.rotation.z += (targetRoll - pv.rotation.z) * 0.22;
         pv.rotation.y += (targetYaw - pv.rotation.y) * 0.22;
@@ -1075,10 +1330,10 @@ window.initF1World3D = function initF1World3D(opts) {
   requestAnimationFrame(animate);
 
   return {
-    setRace: (r) => { simProgress = 0; buildTrack(r); },
+    setRace: (r) => { simProgress = 0; buildTrack(r); resetAiBrains(0); },
     setPlaying: (v) => { playing = v; },
     setSpeed: (s) => { playbackSpeed = s; },
-    setProgress: (p) => { simProgress = p; },
+    setProgress: (p) => { simProgress = p; resetAiBrains(p); },
     setCameraMode: (m) => {
       camMode = m;
       if (m === "orbit" && curvePts.length >= 2) {
