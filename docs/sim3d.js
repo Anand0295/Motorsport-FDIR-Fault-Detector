@@ -1,15 +1,56 @@
-/* Real-time 3D F1 World & Multi-Car Telemetry Simulator using Three.js + real 2025 (x,y,z) telemetry */
+/* Real-time 3D F1 World & Multi-Car Telemetry Simulator using Three.js + real 2025 (x,y,z) telemetry + downloaded constructor GLBs */
 window.initF1World3D = function initF1World3D(opts) {
   const container = document.getElementById(opts.containerId);
   if (!container || typeof THREE === "undefined") return null;
 
   const DRIVER_COLORS = {
-    VER: { body: 0x172554, accent: 0xef4444, hex: "#3b82f6", tyre: 0xfacc15 },
-    NOR: { body: 0xff8000, accent: 0x111827, hex: "#ff8000", tyre: 0xf8fafc },
-    LEC: { body: 0xdc2626, accent: 0xfef08a, hex: "#ef4444", tyre: 0xff3b30 },
-    PIA: { body: 0xf97316, accent: 0x0ea5e9, hex: "#fb923c", tyre: 0xfacc15 },
-    HAM: { body: 0xb91c1c, accent: 0xf8fafc, hex: "#f87171", tyre: 0xf8fafc }
+    VER: { body: 0x172554, accent: 0xef4444, hex: "#3b82f6", tyre: 0xfacc15, glb: "chassis-navy.glb", yaw: 0, spinAxis: "x" },
+    NOR: { body: 0xff8000, accent: 0x111827, hex: "#ff8000", tyre: 0xf8fafc, glb: "chassis-mclaren.glb", yaw: 0, spinAxis: "x" },
+    LEC: { body: 0x005aff, accent: 0xf8fafc, hex: "#38bdf8", tyre: 0xff3b30, glb: "chassis-williams.glb", yaw: Math.PI / 2, spinAxis: "z" },
+    PIA: { body: 0xf97316, accent: 0x0ea5e9, hex: "#fb923c", tyre: 0xfacc15, glb: "chassis-mclaren.glb", yaw: 0, spinAxis: "x" },
+    HAM: { body: 0x94a3b8, accent: 0x14b8a6, hex: "#14b8a6", tyre: 0xf8fafc, glb: "chassis-silver.glb", yaw: Math.PI / 2, spinAxis: "z" }
   };
+
+  const MODEL_BASE = "https://anand0295.github.io/F1-Race-Engineering-Command-Centre/models/";
+  const glbCache = {};
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector(`script[src="${src}"]`);
+      if (existing) {
+        if (existing.dataset.loaded === "1") return resolve();
+        existing.addEventListener("load", () => resolve(), { once: true });
+        return;
+      }
+      const s = document.createElement("script");
+      s.src = src;
+      s.async = true;
+      s.onload = () => { s.dataset.loaded = "1"; resolve(); };
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
+  }
+
+  let loaderPromise = null;
+  function ensureGltfLoader() {
+    if (loaderPromise) return loaderPromise;
+    loaderPromise = Promise.all([
+      typeof window.MeshoptDecoder === "undefined"
+        ? loadScriptOnce("https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/libs/meshopt_decoder.js")
+        : Promise.resolve(),
+      typeof THREE.GLTFLoader === "undefined"
+        ? loadScriptOnce("https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/loaders/GLTFLoader.js")
+        : Promise.resolve()
+    ]).then(async () => {
+      if (window.MeshoptDecoder && window.MeshoptDecoder.ready) {
+        await window.MeshoptDecoder.ready;
+      }
+      const loader = new THREE.GLTFLoader();
+      if (window.MeshoptDecoder) loader.setMeshoptDecoder(window.MeshoptDecoder);
+      return loader;
+    });
+    return loaderPromise;
+  }
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x06090f);
@@ -37,11 +78,11 @@ window.initF1World3D = function initF1World3D(opts) {
     controls.maxDistance = 300;
   }
 
-  scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
-  const dirLight = new THREE.DirectionalLight(0xffffff, 1.45);
+  scene.add(new THREE.AmbientLight(0xdbeafe, 0.9));
+  const dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
   dirLight.position.set(80, 140, 60);
   scene.add(dirLight);
-  const rimLight = new THREE.DirectionalLight(0x00e5ff, 0.6);
+  const rimLight = new THREE.DirectionalLight(0x00e5ff, 0.65);
   rimLight.position.set(-90, 40, -80);
   scene.add(rimLight);
 
@@ -56,7 +97,7 @@ window.initF1World3D = function initF1World3D(opts) {
 
   const trackData = opts.tracksData;
   let currentRace = opts.initialRace || Object.keys(trackData)[0];
-  let camMode = opts.initialCamera || "orbit"; // "orbit" | "chase" | "onboard" | "heli"
+  let camMode = opts.initialCamera || "orbit";
   let playing = true;
   let playbackSpeed = 1.0;
   let simProgress = 0;
@@ -67,7 +108,7 @@ window.initF1World3D = function initF1World3D(opts) {
   let carMeshes = {};
   let curvePts = [];
   const trackHighlightMode = opts.mode || "default";
-  const extraState = { drift: 0, faultChannel: "speed", pitBoxActive: false, safetyCar: false };
+  const extraState = { drift: 0, safetyCar: false };
 
   function makeBadgeSprite(label, hex) {
     const canvas = document.createElement("canvas");
@@ -96,9 +137,66 @@ window.initF1World3D = function initF1World3D(opts) {
     return spr;
   }
 
+  function attachRealGlb(root, drv, placeholderGroup) {
+    const pal = DRIVER_COLORS[drv] || DRIVER_COLORS.VER;
+    const url = MODEL_BASE + pal.glb;
+
+    const applyScene = (baseScene) => {
+      const clone = baseScene.clone(true);
+      clone.rotation.y = pal.yaw;
+      clone.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(clone);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const scale = 5.4 / Math.max(size.z, 0.5);
+      clone.scale.setScalar(scale);
+      clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+
+      const glbWheels = [];
+      let glbDrs = null;
+      clone.traverse((obj) => {
+        if (/^(FL_Tyre|FR_Tyre|RL_Tyre|RR_Tyre|Rim_|WHEEL_LF$|WHEEL_RF$|WHEEL_LR$|WHEEL_RR$|wheel_FL$|wheel_FR$|wheel_RL$|wheel_RR$)/i.test(obj.name)) {
+          glbWheels.push(obj);
+        }
+        if (/^(WING_REAR_DRS|RearWing_Element_1)$/i.test(obj.name)) {
+          glbDrs = obj;
+        }
+      });
+
+      root.add(clone);
+      placeholderGroup.visible = false;
+      if (glbWheels.length) root.userData.glbWheels = glbWheels;
+      if (glbDrs) {
+        root.userData.glbDrs = glbDrs;
+        root.userData.glbDrsBase = glbDrs.rotation.x;
+      }
+      root.userData.spinAxis = pal.spinAxis;
+    };
+
+    if (glbCache[url]) {
+      applyScene(glbCache[url]);
+      return;
+    }
+
+    ensureGltfLoader().then((loader) => {
+      loader.load(
+        url,
+        (gltf) => {
+          glbCache[url] = gltf.scene;
+          applyScene(gltf.scene);
+        },
+        undefined,
+        () => { /* Keep instant placeholder hull if CDN unavailable */ }
+      );
+    }).catch(() => {});
+  }
+
   function buildF1CarMesh(drv) {
     const pal = DRIVER_COLORS[drv] || { body: 0x38bdf8, accent: 0xffffff, hex: "#38bdf8", tyre: 0xfacc15 };
     const root = new THREE.Group();
+    const placeholder = new THREE.Group();
 
     const bodyMat = new THREE.MeshStandardMaterial({ color: pal.body, metalness: 0.5, roughness: 0.28 });
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.35, roughness: 0.55 });
@@ -106,57 +204,27 @@ window.initF1World3D = function initF1World3D(opts) {
     const tyreMat = new THREE.MeshStandardMaterial({ color: 0x0d1117, roughness: 0.82 });
     const rimMat = new THREE.MeshStandardMaterial({ color: pal.tyre, emissive: pal.tyre, emissiveIntensity: 0.35 });
 
-    // Sculpted Monocoque, Tapered Nose, Undercut Sidepods & Shark Fin
     const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.42, 4.35), bodyMat);
     chassis.position.set(0, 0.44, 0.05);
-    root.add(chassis);
+    placeholder.add(chassis);
 
     const nose = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.23, 1.6), accentMat);
     nose.position.set(0, 0.34, 2.6);
-    root.add(nose);
+    placeholder.add(nose);
 
     const pod = new THREE.Mesh(new THREE.BoxGeometry(1.72, 0.34, 2.05), bodyMat);
     pod.position.set(0, 0.4, -0.2);
-    root.add(pod);
-
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(1.92, 0.08, 3.6), darkMat);
-    floor.position.set(0, 0.14, -0.1);
-    root.add(floor);
-
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.42, 1.35), accentMat);
-    fin.position.set(0, 0.84, -1.15);
-    root.add(fin);
-
-    // Halo & Helmet
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.055, 8, 16, Math.PI), darkMat);
-    halo.rotation.y = Math.PI / 2;
-    halo.position.set(0, 0.72, 0.42);
-    root.add(halo);
-
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 12), accentMat);
-    helmet.position.set(0, 0.75, 0.26);
-    root.add(helmet);
-
-    // Front & Dual-Plane Rear Wing
-    const fw = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.08, 0.62), darkMat);
-    fw.position.set(0, 0.2, 3.08);
-    root.add(fw);
+    placeholder.add(pod);
 
     const rw = new THREE.Mesh(new THREE.BoxGeometry(1.48, 0.1, 0.56), accentMat);
     rw.position.set(0, 0.96, -2.18);
-    root.add(rw);
+    placeholder.add(rw);
     root.userData.rearWing = rw;
 
-    // Rain / Brake / FDIR Beacon
-    const tailMat = new THREE.MeshStandardMaterial({ color: 0xff1111, emissive: 0x440000, emissiveIntensity: 0.45 });
-    const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.14), tailMat);
-    tailLight.position.set(0, 0.42, -2.3);
-    root.add(tailLight);
-    root.userData.tailMat = tailMat;
+    const fw = new THREE.Mesh(new THREE.BoxGeometry(2.22, 0.08, 0.62), darkMat);
+    fw.position.set(0, 0.2, 3.08);
+    placeholder.add(fw);
 
-    // Wheels & Compound Glow Rings + Brake Rotor Halos
-    const wheelRefs = [];
-    const discMats = [];
     const wheelCoords = [
       [-1.0, 0.35, 1.76], [1.0, 0.35, 1.76],
       [-1.0, 0.35, -1.56], [1.0, 0.35, -1.56]
@@ -171,22 +239,34 @@ window.initF1World3D = function initF1World3D(opts) {
       ring.rotation.y = Math.PI / 2;
       ring.position.x = wx > 0 ? 0.19 : -0.19;
       wg.add(ring);
-      root.add(wg);
-      wheelRefs.push(wg);
+      placeholder.add(wg);
+    });
+    root.add(placeholder);
 
-      const dMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, emissive: 0xf97316, emissiveIntensity: 0.1 });
-      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.06, 12), dMat);
+    // Persistent Brake / Rain LED + Brake Rotor Halos + Driver Badge
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0xff1111, emissive: 0x440000, emissiveIntensity: 0.45 });
+    const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), tailMat);
+    tailLight.position.set(0, 0.36, -2.55);
+    root.add(tailLight);
+    root.userData.tailMat = tailMat;
+
+    const discMats = [];
+    wheelCoords.forEach(([wx, wy, wz]) => {
+      const dMat = new THREE.MeshStandardMaterial({ color: 0x7c2d12, emissive: 0xf97316, emissiveIntensity: 0.08 });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 12), dMat);
       disc.rotation.z = Math.PI / 2;
-      disc.position.set(wx > 0 ? wx - 0.18 : wx + 0.18, wy, wz);
+      disc.position.set(wx > 0 ? wx - 0.22 : wx + 0.22, wy, wz);
       root.add(disc);
       discMats.push(dMat);
     });
-    root.userData.wheels = wheelRefs;
     root.userData.discMats = discMats;
 
     const badge = makeBadgeSprite(drv, pal.hex);
     root.add(badge);
     root.scale.set(1.38, 1.38, 1.38);
+
+    // Stream downloaded internet F1 constructor GLB seamlessly
+    attachRealGlb(root, drv, placeholder);
     return root;
   }
 
@@ -232,7 +312,6 @@ window.initF1World3D = function initF1World3D(opts) {
     ctx.closePath();
     ctx.stroke();
 
-    // Start line dot
     ctx.fillStyle = "#e11d48";
     ctx.fillRect(curvePts[0].x * s + ox - 3, curvePts[0].z * s + oz - 3, 6, 6);
 
@@ -294,7 +373,6 @@ window.initF1World3D = function initF1World3D(opts) {
       }
       for (let v = 0; v < 6; v++) ribbonColors.push(c.r, c.g, c.b);
 
-      // Apex Kerbs at heavy braking/turning sections
       if (sample.brk > 0 || Math.abs(sample.ay || 0) > 1.8) {
         const kc = new THREE.Color(i % 2 === 0 ? 0xe11d48 : 0xf8fafc);
         const kOut = side.clone().multiplyScalar(1.22);
@@ -326,7 +404,6 @@ window.initF1World3D = function initF1World3D(opts) {
     centerLine.position.y = 0.08;
     trackGroup.add(centerLine);
 
-    // Start/Finish Gantry + Pit Box Complex
     const p0 = curvePts[0], p1 = curvePts[1];
     const sDir = new THREE.Vector3().subVectors(p1, p0).normalize();
     const sSide = new THREE.Vector3().crossVectors(sDir, up).normalize();
@@ -344,7 +421,6 @@ window.initF1World3D = function initF1World3D(opts) {
     gantry.position.copy(p0);
     trackGroup.add(gantry);
 
-    // Pit-Lane Box Structure parallel to Start/Finish
     const pitWall = new THREE.Mesh(new THREE.BoxGeometry(3.2, 2.2, 24), new THREE.MeshStandardMaterial({ color: 0x111827, emissive: 0x0284c7, emissiveIntensity: 0.15 }));
     pitWall.position.copy(p0).addScaledVector(sSide, halfW + 4.5);
     pitWall.position.y = 1.1;
@@ -416,11 +492,19 @@ window.initF1World3D = function initF1World3D(opts) {
       mesh.position.y += 0.12;
       mesh.lookAt(st.look.x, st.pos.y + 0.12, st.look.z);
 
-      // Spin wheels, glow brakes, actuate DRS & Safety-Car beacon
       const spinDelta = (st.spd / 3.6) * dt * playbackSpeed * 0.65;
-      if (mesh.userData.wheels) {
-        mesh.userData.wheels.forEach((w) => { w.rotation.x += spinDelta; });
+      if (mesh.userData.glbWheels) {
+        const ax = mesh.userData.spinAxis || "x";
+        mesh.userData.glbWheels.forEach((w) => {
+          if (ax === "z") w.rotation.z += spinDelta; else w.rotation.x += spinDelta;
+        });
       }
+      if (mesh.userData.glbDrs) {
+        mesh.userData.glbDrs.rotation.x = (mesh.userData.glbDrsBase || 0) + (st.drs >= 10 ? 0.36 : 0);
+      } else if (mesh.userData.rearWing) {
+        mesh.userData.rearWing.rotation.x = st.drs >= 10 ? 0.36 : 0;
+      }
+
       if (mesh.userData.discMats) {
         const dGlow = st.brk > 0 ? 2.2 : 0.08;
         mesh.userData.discMats.forEach((m) => { m.emissiveIntensity = dGlow; });
@@ -429,9 +513,6 @@ window.initF1World3D = function initF1World3D(opts) {
       if (tailMat) {
         const scPulse = extraState.safetyCar && Math.sin(now * 0.015) > 0;
         tailMat.emissiveIntensity = st.brk > 0 ? 3.8 : (scPulse ? 3.2 : 0.35);
-      }
-      if (mesh.userData.rearWing) {
-        mesh.userData.rearWing.rotation.x = st.drs >= 10 ? 0.36 : 0;
       }
     });
 
