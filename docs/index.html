@@ -9,7 +9,7 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
   <script src="./sim3d.js"></script>
   <style>
-    :root { --bg: #07090d; --panel: #0e131b; --surface: #141b26; --border: #222b3a; --text: #f0f4f8; --muted: #94a3b8; --cyan: #00e5ff; --green: #22c55e; --red: #ff4d4f; }
+    :root { --bg: #07090d; --panel: #0e131b; --surface: #141b26; --border: #222b3a; --text: #f0f4f8; --muted: #94a3b8; --cyan: #00e5ff; --green: #22c55e; --red: #ff4d4f; --amber: #facc15; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); line-height: 1.5; padding: 1.5rem; overflow-x: hidden; }
     .wrap { max-width: 1240px; margin: 0 auto; }
@@ -24,18 +24,18 @@
     .btn { background: var(--surface); color: var(--text); border: 1px solid var(--border); padding: 0.45rem 0.85rem; border-radius: 8px; font-size: 0.82rem; text-decoration: none; cursor: pointer; font-weight: 500; min-height: 40px; display: inline-flex; align-items: center; }
     .btn:hover, .btn.active-btn { border-color: var(--cyan); color: var(--cyan); }
     .btn-primary { background: #0284c7; border-color: #0284c7; color: #fff; }
-    .btn-primary:hover { color: #fff; }
     .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.25rem; min-width: 0; }
     .sim-card { margin-bottom: 1.5rem; padding: 1rem; }
     .sim-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 0.65rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
     .sim-controls-row { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
     .sim-viewport-wrap { position: relative; width: 100%; height: 400px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #05070a; }
     #world3d { width: 100%; height: 100%; }
+    .minimap-overlay { position: absolute; right: 12px; bottom: 12px; background: rgba(7, 9, 13, 0.84); border: 1px solid var(--border); border-radius: 8px; padding: 4px; pointer-events: none; }
     .hud-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 135px), 1fr)); gap: 0.6rem; margin-top: 0.75rem; }
     .hud-cell { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.55rem 0.7rem; min-width: 0; }
     .hud-lbl { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; }
     .hud-num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.02rem; font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 0.15rem; }
-    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
     label { display: block; font-size: 0.82rem; color: var(--muted); margin-bottom: 0.35rem; }
     select, input[type="range"] { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.65rem; font-size: 0.82rem; accent-color: var(--cyan); }
     .controls select, .controls input[type="range"] { width: 100%; }
@@ -43,13 +43,15 @@
     .kpi-label { color: var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.08em; }
     .kpi-val { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.6rem; font-weight: 700; margin-top: 0.25rem; font-variant-numeric: tabular-nums; }
     .kpi-sub { color: var(--muted); font-size: 0.78rem; margin-top: 0.2rem; }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
     .card-head { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem; }
     .card-title { font-size: 0.95rem; font-weight: 600; }
-    .chart-box { position: relative; width: 100%; height: 320px; }
+    .chart-box { position: relative; width: 100%; height: 300px; }
+    .fdir-log { background: #05070a; border: 1px solid var(--border); border-radius: 8px; padding: 0.85rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.76rem; color: #e2e8f0; max-height: 300px; overflow-y: auto; line-height: 1.65; }
     .model-frame { width: 100%; height: 360px; border: 0; border-radius: 8px; background: #05070a; margin-top: 0.75rem; }
     footer { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.82rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; }
     footer a { color: var(--cyan); text-decoration: none; }
-    @media (max-width: 640px) { body { padding: 1rem; } .sim-viewport-wrap { height: 280px; } .chart-box { height: 250px; } }
+    @media (max-width: 640px) { body { padding: 1rem; } .sim-viewport-wrap { height: 280px; } .minimap-overlay { display: none; } .chart-box { height: 250px; } }
   </style>
 </head>
 <body>
@@ -63,14 +65,14 @@
         <a class="pill active" href="https://anand0295.github.io/Motorsport-FDIR-Fault-Detector/">FDIR Monitor</a>
         <a class="pill" href="https://anand0295.github.io/F1-SQL-Telemetry-Strategy-Engine/">SQL Engine</a>
         <a class="pill" href="https://anand0295.github.io/F1-Pit-Window-Risk-Monte-Carlo/">Monte Carlo Risk</a>
-        <a class="pill" href="https://anand0295.github.io/F1-Race-Engineering-Command-Centre/">Command Centre</a>
+        <a class="pill" href="https://anand0295.github.io/F1-Race-Engineering-Command-Centre/">8-Tab HQ Portal</a>
       </div>
       <a class="pill" href="https://github.com/Anand0295/Motorsport-FDIR-Fault-Detector" target="_blank" rel="noopener">GitHub Repo</a>
     </nav>
 
     <header class="header-main">
       <div>
-        <div class="status"><span class="led"></span>3D FDIR TELEMETRY · FAULT DETECTION, ISOLATION &amp; RECOVERY</div>
+        <div class="status"><span class="led"></span>3D FDIR TELEMETRY · MULTI-CHANNEL ISOLATION &amp; RECOVERY</div>
         <h1>Motorsport Actuator &amp; Sensor FDIR Fault Detector</h1>
       </div>
       <div style="display: flex; gap: 0.6rem; flex-wrap: wrap;">
@@ -82,8 +84,8 @@
     <section class="card sim-card" aria-label="3D FDIR Fault Injection World">
       <div class="sim-toolbar">
         <div>
-          <div class="card-title">Live 3D On-Track Sensor Redundancy &amp; Drift Injection Monitor</div>
-          <div class="kpi-sub">Adjust Drift % below to inject wheel-speed / timing residual fault into the 3D car loop</div>
+          <div class="card-title">Live 3D On-Track Sensor Redundancy &amp; TMR Recovery Monitor</div>
+          <div class="kpi-sub">Select fault channel &amp; adjust drift % below to trigger automated TMR failover logging</div>
         </div>
         <div class="sim-controls-row">
           <select id="raceTrackSel" aria-label="Select 3D Circuit"></select>
@@ -91,17 +93,21 @@
           <select id="camSel" aria-label="Camera Mode">
             <option value="orbit" selected>Orbit Cam</option>
             <option value="chase">Chase Cam</option>
+            <option value="onboard">T-Cam Onboard</option>
             <option value="heli">Helicopter Cam</option>
           </select>
         </div>
       </div>
 
-      <div class="sim-viewport-wrap"><div id="world3d"></div></div>
+      <div class="sim-viewport-wrap">
+        <div id="world3d"></div>
+        <div class="minimap-overlay"><canvas id="minimapCanvas" width="136" height="106"></canvas></div>
+      </div>
 
       <div class="hud-grid">
         <div class="hud-cell"><div class="hud-lbl">Reference Speed</div><div class="hud-num" id="hudSpd">-- km/h</div></div>
-        <div class="hud-cell"><div class="hud-lbl">Drifted Sensor</div><div class="hud-num" id="hudDriftSpd">-- km/h</div></div>
-        <div class="hud-cell"><div class="hud-lbl">Wheel Residual</div><div class="hud-num" id="hudSpdRes">0.0 km/h</div></div>
+        <div class="hud-cell"><div class="hud-lbl">Faulted Sensor</div><div class="hud-num" id="hudDriftSpd">-- km/h</div></div>
+        <div class="hud-cell"><div class="hud-lbl">Channel Residual</div><div class="hud-num" id="hudSpdRes">0.0 km/h</div></div>
         <div class="hud-cell"><div class="hud-lbl">FDIR Channel State</div><div class="hud-num" id="hudFdirState">NOMINAL</div></div>
       </div>
     </section>
@@ -116,6 +122,14 @@
 
     <section class="card controls">
       <div><label for="raceSel">Real 2025 Grand Prix Stint (VER)</label><select id="raceSel"></select></div>
+      <div>
+        <label for="chanSel">Fault Injection Channel</label>
+        <select id="chanSel">
+          <option value="Wheel Speed Sensor">Wheel Speed Sensor (Hall)</option>
+          <option value="IMU Yaw Gyro">IMU Lateral/Yaw Gyro</option>
+          <option value="Brake Hydraulic Pressure">Brake Hydraulic Transducer</option>
+        </select>
+      </div>
       <div><label for="drift">Injected Sensor Drift (after Lap 10): <strong id="dVal">3.0</strong>%</label><input id="drift" type="range" min="0" max="15" step="0.5" value="3.0" /></div>
       <div><label for="thresh">Residual Fault Threshold: <strong id="tVal">1.0</strong> s</label><input id="thresh" type="range" min="0.2" max="5.0" step="0.2" value="1.0" /></div>
     </section>
@@ -127,9 +141,15 @@
       <div class="card"><div class="kpi-label">System State</div><div class="kpi-val" id="sysState">--</div><div class="kpi-sub">Fallback isolation status</div></div>
     </section>
 
-    <section class="card">
-      <div class="card-head"><span class="card-title">Real Timing Consistency Residual Signal vs. Threshold</span></div>
-      <div class="chart-box"><canvas id="fdirChart"></canvas></div>
+    <section class="charts">
+      <div class="card">
+        <div class="card-head"><span class="card-title">Real Timing Consistency Residual Signal vs. Threshold</span></div>
+        <div class="chart-box"><canvas id="fdirChart"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><span class="card-title">FDIR Fault Isolation &amp; Recovery Bus Log</span></div>
+        <div class="fdir-log" id="fdirLog"></div>
+      </div>
     </section>
 
     <footer>
@@ -157,6 +177,7 @@
       rSel.innerHTML = races.map(r => `<option value="${r}">${r}</option>`).join("");
       simCtrl = window.initF1World3D({
         containerId: "world3d",
+        minimapId: "minimapCanvas",
         tracksData,
         initialRace: races[0],
         onTick: ({ state }) => {
@@ -188,6 +209,7 @@
 
     function updateFdir() {
       const raceKey = document.getElementById("raceSel").value;
+      const chan = document.getElementById("chanSel").value;
       const drift = +document.getElementById("drift").value;
       const thresh = +document.getElementById("thresh").value;
       document.getElementById("dVal").textContent = drift.toFixed(1);
@@ -195,13 +217,25 @@
 
       const rec = telemetry.races[raceKey];
       let faults = 0, maxR = 0;
+      const logLines = [`<span style="color:#00e5ff">[INIT]</span> Monitoring ${raceKey} · ${chan} (threshold ${thresh.toFixed(1)}s)`];
       const res = rec.lap_time.map((lt, i) => {
         const measured = lt * (1 + (i >= 10 ? drift / 100 : 0));
         const r = Math.abs(measured - rec.sector_sum[i]);
-        if (r > thresh) faults++;
+        if (r > thresh) {
+          faults++;
+          if (faults <= 6) {
+            logLines.push(`<span style="color:#ff4d4f">[FAULT L${rec.laps[i]}]</span> ${chan} residual ${r.toFixed(2)}s &gt; ${thresh.toFixed(1)}s → <span style="color:#facc15">[ISOLATED]</span> Switched to TMR Backup B`);
+          }
+        }
         if (r > maxR) maxR = r;
         return +r.toFixed(3);
       });
+      if (faults === 0) {
+        logLines.push(`<span style="color:#22c55e">[OK]</span> All ${rec.laps.length} timing residuals within tolerance. Primary channel active.`);
+      } else {
+        logLines.push(`<span style="color:#22c55e">[RECOVERY]</span> ${faults} lap violations isolated cleanly. Vehicle control loop stability maintained.`);
+      }
+      document.getElementById("fdirLog").innerHTML = logLines.join("<br>");
 
       document.getElementById("lapsOut").textContent = rec.laps.length;
       document.getElementById("faultOut").textContent = faults;
@@ -238,7 +272,7 @@
         }
       });
 
-      ["raceSel", "drift", "thresh"].forEach(id => document.getElementById(id).addEventListener("input", updateFdir));
+      ["raceSel", "chanSel", "drift", "thresh"].forEach(id => document.getElementById(id).addEventListener("input", updateFdir));
       updateFdir();
     });
   </script>
