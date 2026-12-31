@@ -484,16 +484,16 @@ window.initF1World3D = function initF1World3D(opts) {
           const d = new THREE.Vector3().subVectors(pN, p).normalize();
           const rotY = Math.atan2(d.x, d.z);
           if (bi === 0 || !lightsArchScene) {
-            const g = groundClone(gantryScene, 0.58, p.y - 0.05);
+            const g = groundClone(gantryScene, 0.78, p.y - 0.05);
             g.position.x = p.x;
             g.position.z = p.z;
             g.rotation.y = rotY;
             stadiumGroup.add(g);
           } else {
             const s = new THREE.Vector3().crossVectors(d, up).normalize();
-            const arch = groundClone(lightsArchScene, 12.0, p.y - 0.05);
-            arch.position.x = p.x - s.x * 6.0;
-            arch.position.z = p.z - s.z * 6.0;
+            const arch = groundClone(lightsArchScene, 14.0, p.y - 0.05);
+            arch.position.x = p.x - s.x * 7.0;
+            arch.position.z = p.z - s.z * 7.0;
             arch.rotation.y = rotY - Math.PI / 2;
             stadiumGroup.add(arch);
           }
@@ -1041,9 +1041,9 @@ window.initF1World3D = function initF1World3D(opts) {
     if (focusState) {
       if (camMode === "chase") {
         const fwd = new THREE.Vector3().subVectors(focusState.look, focusState.pos).normalize();
-        const backPos = new THREE.Vector3().copy(focusState.pos).addScaledVector(fwd, -8.5);
-        camera.position.lerp(new THREE.Vector3(backPos.x, focusState.pos.y + 3.0, backPos.z), 0.28);
-        camera.lookAt(focusState.pos.x + fwd.x * 16, focusState.pos.y + 1.0, focusState.pos.z + fwd.z * 16);
+        const backPos = new THREE.Vector3().copy(focusState.pos).addScaledVector(fwd, -7.4);
+        camera.position.lerp(new THREE.Vector3(backPos.x, focusState.pos.y + 2.45, backPos.z), 0.28);
+        camera.lookAt(focusState.pos.x + fwd.x * 16, focusState.pos.y + 0.9, focusState.pos.z + fwd.z * 16);
         if (controls) controls.target.copy(focusState.pos);
       } else if (camMode === "onboard") {
         const fwd = new THREE.Vector3().subVectors(focusState.look, focusState.pos).normalize();
